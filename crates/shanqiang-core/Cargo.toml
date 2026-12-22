@@ -1,0 +1,9 @@
+[package]
+name = "shanqiang-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Taiwan Muntjac (shanqiang) — apply a decided decision tree to one feature row"
+
+[dependencies]
+serde_json = "1"

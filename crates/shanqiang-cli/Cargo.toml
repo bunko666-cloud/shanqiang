@@ -1,0 +1,15 @@
+[package]
+name = "shanqiang-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Taiwan Muntjac (shanqiang) — standalone CLI for decision-tree scoring"
+
+[[bin]]
+name = "shanqiang"
+path = "src/main.rs"
+
+[dependencies]
+shanqiang-core = { path = "../shanqiang-core" }
+clap = { version = "4", features = ["derive"] }
+serde_json = "1"
