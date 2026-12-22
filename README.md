@@ -1,5 +1,9 @@
 # 台灣山羌（shanqiang）
 
+![台灣山羌 shanqiang Hero](docs/images/shanqiang-hero.jpg)
+
+![台灣山羌 shanqiang Logo](docs/images/shanqiang-logo.png)
+
 台灣山羌（`shanqiang` v0.1.0）是台灣野生動物系列的 PostgreSQL 19 純 Rust 擴充。它只做一件事：把一棵已經定好的決策樹，套到一列特徵上。
 
 樹可以是人訂的規則，也可以是外面訓練好的模型。查詢不必把分支寫成一層層 `CASE`。樹是 JSON，換一棵樹就是換這份資料。
