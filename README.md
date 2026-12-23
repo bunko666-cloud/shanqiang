@@ -6,11 +6,11 @@
 
 ![台灣山羌第一版 Logo](docs/images/shanqiang-logo-v1.png)
 
-台灣山羌（`shanqiang` v0.2.0）是台灣野生動物系列的 PostgreSQL 19 純 Rust 擴充。第一版只把一棵已經定好的決策樹，套到一列特徵上。v0.2.0 讓它長大，成為一組存在資料裡的機器學習評分函式。訓練留在外面。資料庫裡做的是把已經定好的模型套到每一列上。
+台灣山羌（`shanqiang` v0.3.0）是台灣野生動物系列的 PostgreSQL 19 純 Rust 擴充。第一版只把一棵已經定好的決策樹，套到一列特徵上。v0.2.0 讓它長大，成為一組存在資料裡的機器學習評分函式。訓練留在外面。資料庫裡做的是把已經定好的模型套到每一列上。
 
 上面第一張 logo 是成長後的樣子，第二張是第一版。第一版的檔案保留在 `docs/images/shanqiang-logo-v1.png`，內容沒有改。
 
-樹、模型與特徵都是 JSON。函式都是 `IMMUTABLE`、`PARALLEL SAFE`、`STRICT`。輸入不合法時，SQLSTATE 是 `22023`。
+樹、模型與特徵都是 JSON。直接接收模型 JSON 的函式都是 `IMMUTABLE`、`PARALLEL SAFE`、`STRICT`。依名稱讀取 `sq_model` 的 `sq_model_predict` 是 `STABLE`、`PARALLEL SAFE`、`STRICT`，因為它要讀表。輸入不合法時，SQLSTATE 是 `22023`。
 
 ## 函式
 
@@ -66,6 +66,30 @@ SELECT sq_evaluate(
 
 4 筆裡答對 2 筆，`accuracy` 是 0.5。
 
+## 模型入表
+
+v0.3.0 增加表 `sq_model`，以及函式 `sq_model_predict(model_name text, features jsonb)`。
+
+`sq_model` 有三個欄位：`model_name`、`algorithm`、`model`。`algorithm` 只能是 `tree`、`logistic`、`forest`、`bayes`、`knn`、`kmeans`。
+
+模型先寫進表裡。之後查詢只給模型名稱和這一列的特徵。
+
+```sql
+INSERT INTO sq_model (model_name, algorithm, model) VALUES
+(
+  'credit_tree',
+  'tree',
+  '{"feature":"overdue_days","threshold":30,"left":{"feature":"debt_ratio","threshold":0.4,"left":{"leaf":"low"},"right":{"leaf":"mid"}},"right":{"leaf":"high"}}'
+);
+
+SELECT sq_model_predict(
+  'credit_tree',
+  '{"overdue_days":12,"debt_ratio":0.55}'::jsonb
+);
+```
+
+這個示範的結果是 `mid`，和直接把同一棵樹傳給 `sq_predict` 相同。找不到模型時，SQLSTATE 是 `22023`。
+
 ## 從 0.1.0 升級
 
 ```sql
@@ -73,6 +97,14 @@ ALTER EXTENSION shanqiang UPDATE TO '0.2.0';
 ```
 
 升級腳本會補上新的函式。第一版的 3 支函式仍在。
+
+## 從 0.2.0 升級
+
+```sql
+ALTER EXTENSION shanqiang UPDATE TO '0.3.0';
+```
+
+升級腳本會補上 `sq_model_predict` 和表 `sq_model`。v0.2.0 的 12 支函式仍在。
 
 ## CLI
 

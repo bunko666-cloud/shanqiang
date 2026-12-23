@@ -104,6 +104,65 @@ fn sq_evaluate_binary(actual: JsonB, predicted: JsonB, positive: JsonB) -> JsonB
     )
 }
 
+extension_sql!(
+    r#"
+CREATE TABLE sq_model (
+    model_name text PRIMARY KEY,
+    algorithm text NOT NULL,
+    model jsonb NOT NULL,
+    CONSTRAINT sq_model_algorithm_check CHECK (
+        algorithm IN ('tree', 'logistic', 'forest', 'bayes', 'knn', 'kmeans')
+    )
+);
+"#,
+    name = "sq_model_table",
+    requires = [sq_model_predict],
+);
+
+/// Look up a stored model by name and apply it to one feature row.
+#[pg_extern(stable, parallel_safe, strict)]
+fn sq_model_predict(model_name: &str, features: JsonB) -> JsonB {
+    let found = Spi::connect(|client| {
+        let mut rows = client
+            .select(
+                "SELECT algorithm, model FROM sq_model WHERE model_name = $1",
+                None,
+                &[model_name.into()],
+            )
+            .unwrap_or_else(|e| invalid_param("sq_model_predict", e));
+        if rows.is_empty() {
+            return None;
+        }
+        let row = rows.next().unwrap();
+        let algorithm = row
+            .get::<String>(1)
+            .unwrap_or_else(|e| invalid_param("sq_model_predict", e));
+        let model = row
+            .get::<JsonB>(2)
+            .unwrap_or_else(|e| invalid_param("sq_model_predict", e));
+        Some((algorithm, model))
+    });
+    let Some((algorithm, model)) = found else {
+        invalid_param("sq_model_predict", format!("model not found: {model_name}"));
+    };
+    let Some(algorithm) = algorithm else {
+        invalid_param("sq_model_predict", "algorithm is null");
+    };
+    let Some(model) = model else {
+        invalid_param("sq_model_predict", "model is null");
+    };
+    let result = match algorithm.as_str() {
+        "tree" => predict(&model.0, &features.0),
+        "logistic" => logistic::predict(&model.0, &features.0, None),
+        "forest" => shanqiang_core::forest::predict(&model.0, &features.0),
+        "bayes" => shanqiang_core::bayes::predict(&model.0, &features.0),
+        "knn" => shanqiang_core::neighbors::predict(&model.0, &features.0),
+        "kmeans" => shanqiang_core::kmeans::assign(&model.0, &features.0),
+        other => Err(format!("unknown algorithm: {other}")),
+    };
+    to_jsonb("sq_model_predict", result)
+}
+
 #[cfg(any(test, feature = "pg_test"))]
 #[pg_schema]
 mod tests {
