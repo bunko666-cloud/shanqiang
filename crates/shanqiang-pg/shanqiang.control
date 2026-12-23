@@ -1,4 +1,4 @@
-comment = 'Taiwan Muntjac (shanqiang) — Pure-Rust decision-tree scoring for PostgreSQL 19'
+comment = 'Taiwan Muntjac (shanqiang) — Pure-Rust stored-model ML scoring for PostgreSQL 19'
 default_version = '@CARGO_VERSION@'
 module_pathname = '$libdir/shanqiang'
 relocatable = false

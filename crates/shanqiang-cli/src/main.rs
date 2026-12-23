@@ -1,6 +1,7 @@
 use std::process;
 
 use clap::{Parser, Subcommand};
+use shanqiang_core::logistic;
 use shanqiang_core::{predict, predict_value, validate};
 
 #[derive(Parser)]
@@ -32,6 +33,20 @@ enum Commands {
     Validate {
         #[arg(long)]
         tree_json: String,
+    },
+    Logistic {
+        #[arg(long)]
+        model_json: String,
+        #[arg(long)]
+        features_json: String,
+    },
+    LogisticClass {
+        #[arg(long)]
+        model_json: String,
+        #[arg(long)]
+        features_json: String,
+        #[arg(long)]
+        threshold: f64,
     },
 }
 
@@ -73,5 +88,22 @@ fn main() {
         Commands::Validate { tree_json } => {
             print_result(validate(&parse("tree_json", &tree_json)))
         }
+        Commands::Logistic {
+            model_json,
+            features_json,
+        } => print_result(logistic::predict(
+            &parse("model_json", &model_json),
+            &parse("features_json", &features_json),
+            None,
+        )),
+        Commands::LogisticClass {
+            model_json,
+            features_json,
+            threshold,
+        } => print_result(logistic::predict(
+            &parse("model_json", &model_json),
+            &parse("features_json", &features_json),
+            Some(threshold),
+        )),
     }
 }

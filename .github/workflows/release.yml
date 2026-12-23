@@ -39,6 +39,7 @@ jobs:
           cd crates/shanqiang-pg
           cargo pgrx package --pg-config /usr/lib/postgresql/19/bin/pg_config --out-dir ../../dist/pg19
           cd ../..
+          cp crates/shanqiang-pg/shanqiang--0.1.0--0.2.0.sql dist/pg19/usr/share/postgresql/19/extension/
 
           mkdir -p release-assets
           tar -czf "release-assets/shanqiang-${TAG}-cli-linux-x86_64.tar.gz" -C target/release shanqiang

@@ -1,5 +1,6 @@
 use pgrx::prelude::*;
 use pgrx::JsonB;
+use shanqiang_core::logistic;
 use shanqiang_core::{predict, predict_value, validate};
 
 ::pgrx::pg_module_magic!();
@@ -36,6 +37,71 @@ fn sq_predict_value(tree: JsonB, features: JsonB) -> JsonB {
 #[pg_extern(immutable, parallel_safe, strict)]
 fn sq_validate(tree: JsonB) -> JsonB {
     to_jsonb("sq_validate", validate(&tree.0))
+}
+
+
+/// Apply decided logistic-regression coefficients and return the probability.
+#[pg_extern(immutable, parallel_safe, strict)]
+fn sq_logistic_predict(model: JsonB, features: JsonB) -> JsonB {
+    to_jsonb("sq_logistic_predict", logistic::predict(&model.0, &features.0, None))
+}
+
+/// Return only the logistic probability as double precision.
+#[pg_extern(immutable, parallel_safe, strict)]
+fn sq_logistic_probability(model: JsonB, features: JsonB) -> f64 {
+    match logistic::score(&model.0, &features.0) {
+        Ok(v) => v,
+        Err(e) => invalid_param("sq_logistic_probability", e),
+    }
+}
+
+/// Apply decided logistic coefficients and classify by a threshold in [0, 1].
+#[pg_extern(immutable, parallel_safe, strict)]
+fn sq_logistic_class(model: JsonB, features: JsonB, threshold: f64) -> JsonB {
+    to_jsonb(
+        "sq_logistic_class",
+        logistic::predict(&model.0, &features.0, Some(threshold)),
+    )
+}
+
+
+/// Apply a decided forest. Numeric leaves are averaged; otherwise majority vote.
+#[pg_extern(immutable, parallel_safe, strict)]
+fn sq_forest_predict(model: JsonB, features: JsonB) -> JsonB {
+    to_jsonb("sq_forest_predict", shanqiang_core::forest::predict(&model.0, &features.0))
+}
+
+/// Apply a decided Gaussian naive Bayes model.
+#[pg_extern(immutable, parallel_safe, strict)]
+fn sq_bayes_predict(model: JsonB, features: JsonB) -> JsonB {
+    to_jsonb("sq_bayes_predict", shanqiang_core::bayes::predict(&model.0, &features.0))
+}
+
+/// Classify by majority vote of the k nearest stored samples.
+#[pg_extern(immutable, parallel_safe, strict)]
+fn sq_knn_predict(model: JsonB, features: JsonB) -> JsonB {
+    to_jsonb("sq_knn_predict", shanqiang_core::neighbors::predict(&model.0, &features.0))
+}
+
+/// Assign a row to the nearest stored centroid. Does not refit centroids.
+#[pg_extern(immutable, parallel_safe, strict)]
+fn sq_kmeans_assign(model: JsonB, features: JsonB) -> JsonB {
+    to_jsonb("sq_kmeans_assign", shanqiang_core::kmeans::assign(&model.0, &features.0))
+}
+
+/// Confusion matrix and accuracy for actual and predicted label arrays.
+#[pg_extern(immutable, parallel_safe, strict)]
+fn sq_evaluate(actual: JsonB, predicted: JsonB) -> JsonB {
+    to_jsonb("sq_evaluate", shanqiang_core::metrics::evaluate(&actual.0, &predicted.0, None))
+}
+
+/// Binary precision and recall for a chosen positive label.
+#[pg_extern(immutable, parallel_safe, strict)]
+fn sq_evaluate_binary(actual: JsonB, predicted: JsonB, positive: JsonB) -> JsonB {
+    to_jsonb(
+        "sq_evaluate_binary",
+        shanqiang_core::metrics::evaluate(&actual.0, &predicted.0, Some(&positive.0)),
+    )
 }
 
 #[cfg(any(test, feature = "pg_test"))]

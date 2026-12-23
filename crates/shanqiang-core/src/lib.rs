@@ -1,3 +1,10 @@
+pub mod logistic;
+pub mod forest;
+pub mod bayes;
+pub mod neighbors;
+pub mod kmeans;
+pub mod metrics;
+
 use serde_json::{json, Value};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -5,6 +12,13 @@ pub struct Walk {
     pub value: Value,
     pub path: Vec<String>,
     pub depth: usize,
+}
+
+fn display_json(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
 }
 
 fn node_object<'a>(node: &'a Value) -> Result<&'a serde_json::Map<String, Value>, String> {
@@ -43,6 +57,7 @@ fn validate_node(
     if is_leaf(obj) {
         if obj.contains_key("feature")
             || obj.contains_key("threshold")
+            || obj.contains_key("equals")
             || obj.contains_key("left")
             || obj.contains_key("right")
         {
@@ -59,8 +74,17 @@ fn validate_node(
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
         .ok_or_else(|| "a split node needs a non-empty string feature".to_string())?;
-    if obj.get("threshold").and_then(Value::as_f64).is_none() {
-        return Err(format!("split on {feature} needs a numeric threshold"));
+    let has_threshold = obj.contains_key("threshold");
+    let has_equals = obj.contains_key("equals");
+    if has_threshold && has_equals {
+        return Err(format!("split on {feature} cannot have both threshold and equals"));
+    }
+    if has_equals {
+        if obj.get("equals").map(Value::is_null).unwrap_or(true) {
+            return Err(format!("split on {feature} needs a non-null equals value"));
+        }
+    } else if obj.get("threshold").and_then(Value::as_f64).is_none() {
+        return Err(format!("split on {feature} needs a numeric threshold or an equals value"));
     }
     let left = obj
         .get("left")
@@ -86,6 +110,7 @@ pub fn walk(tree: &Value, features: &Value) -> Result<Walk, String> {
         if is_leaf(obj) {
             if obj.contains_key("feature")
                 || obj.contains_key("threshold")
+                || obj.contains_key("equals")
                 || obj.contains_key("left")
                 || obj.contains_key("right")
             {
@@ -102,10 +127,11 @@ pub fn walk(tree: &Value, features: &Value) -> Result<Walk, String> {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .ok_or_else(|| "a split node needs a non-empty string feature".to_string())?;
-        let threshold = obj
-            .get("threshold")
-            .and_then(Value::as_f64)
-            .ok_or_else(|| format!("split on {feature} needs a numeric threshold"))?;
+        let has_threshold = obj.contains_key("threshold");
+        let has_equals = obj.contains_key("equals");
+        if has_threshold && has_equals {
+            return Err(format!("split on {feature} cannot have both threshold and equals"));
+        }
         let left = obj
             .get("left")
             .ok_or_else(|| format!("split on {feature} needs left"))?;
@@ -115,19 +141,37 @@ pub fn walk(tree: &Value, features: &Value) -> Result<Walk, String> {
         let raw = features
             .get(feature)
             .ok_or_else(|| format!("features missing {feature}"))?;
-        let value = raw
-            .as_f64()
-            .ok_or_else(|| format!("feature {feature} must be numeric"))?;
         depth += 1;
         if depth > 256 {
             return Err("tree deeper than 256 splits".to_string());
         }
-        if value <= threshold {
-            path.push(format!("{feature}<={threshold}"));
-            node = left;
+        if has_equals {
+            let expected = obj
+                .get("equals")
+                .filter(|v| !v.is_null())
+                .ok_or_else(|| format!("split on {feature} needs a non-null equals value"))?;
+            if raw == expected {
+                path.push(format!("{feature}={}", display_json(expected)));
+                node = left;
+            } else {
+                path.push(format!("{feature}!={}", display_json(expected)));
+                node = right;
+            }
         } else {
-            path.push(format!("{feature}>{threshold}"));
-            node = right;
+            let threshold = obj
+                .get("threshold")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| format!("split on {feature} needs a numeric threshold or an equals value"))?;
+            let value = raw
+                .as_f64()
+                .ok_or_else(|| format!("feature {feature} must be numeric"))?;
+            if value <= threshold {
+                path.push(format!("{feature}<={threshold}"));
+                node = left;
+            } else {
+                path.push(format!("{feature}>{threshold}"));
+                node = right;
+            }
         }
     }
 }
@@ -196,6 +240,56 @@ mod tests {
         assert_eq!(got["splits"], json!(2));
         assert_eq!(got["leaves"], json!(3));
         assert_eq!(got["max_depth"], json!(2));
+    }
+
+
+    #[test]
+    fn categorical_equals_goes_left() {
+        let tree = json!({
+            "feature": "region",
+            "equals": "north",
+            "left": {"leaf": "local"},
+            "right": {"leaf": "other"}
+        });
+        let got = walk(&tree, &json!({"region": "north"})).unwrap();
+        assert_eq!(got.value, json!("local"));
+        assert_eq!(got.path, vec!["region=north"]);
+        let got = walk(&tree, &json!({"region": "south"})).unwrap();
+        assert_eq!(got.value, json!("other"));
+        assert_eq!(got.path, vec!["region!=north"]);
+    }
+
+    #[test]
+    fn categorical_then_numeric() {
+        let tree = json!({
+            "feature": "region",
+            "equals": "north",
+            "left": {
+                "feature": "overdue_days",
+                "threshold": 30,
+                "left": {"leaf": "low"},
+                "right": {"leaf": "high"}
+            },
+            "right": {"leaf": "review"}
+        });
+        let got = walk(&tree, &json!({"region": "north", "overdue_days": 12})).unwrap();
+        assert_eq!(got.value, json!("low"));
+        assert_eq!(got.path, vec!["region=north", "overdue_days<=30"]);
+        let got = walk(&tree, &json!({"region": "south"})).unwrap();
+        assert_eq!(got.value, json!("review"));
+    }
+
+    #[test]
+    fn both_threshold_and_equals_errors() {
+        let tree = json!({
+            "feature": "region",
+            "threshold": 1,
+            "equals": "north",
+            "left": {"leaf": "a"},
+            "right": {"leaf": "b"}
+        });
+        let err = validate(&tree).unwrap_err();
+        assert!(err.contains("both threshold and equals"), "{err}");
     }
 
     #[test]
